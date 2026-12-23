@@ -1,0 +1,8 @@
+{
+  "execution_rpc": "http://localhost:8545",
+  "beacon_api": "http://localhost:5052",
+  "dora_url": "http://localhost:8080",
+  "addresses": [],
+  "erc20_contracts": [],
+  "usd_quotes": {}
+}

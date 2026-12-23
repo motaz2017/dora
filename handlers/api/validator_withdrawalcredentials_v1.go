@@ -23,7 +23,7 @@ type ApiWithdrawalCredentialsResponseV1 struct {
 // @Tags Validator
 // @Produce  json
 // @Param withdrawalCredentialsOrEth1address path string true "Provide a withdrawal credential or an eth1 address with an optional 0x prefix". It can also be a valid ENS name.
-// @Param  limit query int false "Limit the number of results, maximum: 200" default(10)
+// @Param  limit query int false "Limit the number of results, maximum: 2000" default(2000)
 // @Param offset query int false "Offset the number of results" default(0)
 // @Success 200 {object} ApiResponse{data=[]ApiWithdrawalCredentialsResponseV1}
 // @Failure 400 {object} ApiResponse
@@ -49,15 +49,15 @@ func ApiWithdrawalCredentialsValidatorsV1(w http.ResponseWriter, r *http.Request
 		offset = 0
 	}
 
-	if limit > (2000+offset) || limit <= 0 || limit <= offset {
-		limit = 2000 + offset
+	if limit > 2000 || limit <= 0 {
+		limit = 2000
 	}
 
 	vars := mux.Vars(r)
 	search := vars["withdrawalCredentialsOrEth1address"]
 	searchBytes, err := hex.DecodeString(strings.Replace(search, "0x", "", -1))
-	if err != nil {
-		sendBadRequestResponse(w, r.URL.String(), "invalid eth1 address provided")
+	if err != nil || (len(searchBytes) != 20 && len(searchBytes) != 32) {
+		sendBadRequestResponse(w, r.URL.String(), "invalid address or withdrawal credentials provided")
 		return
 	}
 
@@ -71,19 +71,8 @@ func ApiWithdrawalCredentialsValidatorsV1(w http.ResponseWriter, r *http.Request
 
 	relevantValidators, _ := services.GlobalBeaconService.GetFilteredValidatorSet(filter, true)
 
-	if offset > 0 {
-		if int(offset) > len(relevantValidators) {
-			relevantValidators = relevantValidators[offset:]
-		} else {
-			relevantValidators = relevantValidators[:0]
-		}
-	}
-
-	if limit > 0 {
-		if len(relevantValidators) > int(limit) {
-			relevantValidators = relevantValidators[:limit]
-		}
-	}
+	start, end := withdrawalPageBounds(len(relevantValidators), offset, limit)
+	relevantValidators = relevantValidators[start:end]
 
 	data := []*ApiWithdrawalCredentialsResponseV1{}
 	for _, validator := range relevantValidators {
@@ -103,4 +92,20 @@ func ApiWithdrawalCredentialsValidatorsV1(w http.ResponseWriter, r *http.Request
 		sendServerErrorResponse(w, r.URL.String(), "could not serialize data results")
 		logrus.Errorf("error serializing json data for API %v route: %v", r.URL, err)
 	}
+}
+
+// withdrawalPageBounds returns safe indices for offset/limit pagination.
+func withdrawalPageBounds(length int, offset, limit int64) (int, int) {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= int64(length) {
+		return length, length
+	}
+	start := int(offset)
+	remaining := length - start
+	if limit <= 0 || limit > int64(remaining) {
+		return start, length
+	}
+	return start, start + int(limit)
 }
